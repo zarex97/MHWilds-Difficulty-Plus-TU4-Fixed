@@ -1,13 +1,19 @@
--- Focus Rules: Manual Aim / Focus Aim Restricted (MA) for Monster Hunter Wilds.
+-- SPDX-License-Identifier: GPL-3.0-or-later
+-- Copyright (C) 2026 cerroverb
+-- No Focus Mode: Manual Aim / Focus Aim Restricted (MA) for Monster Hunter Wilds.
 -- With a melee weapon drawn, the focus button on its own no longer enters Focus Mode, and the focus
 -- reticle stays hidden. Focus button + R1 still performs a Focus Strike, turned only the way a normal
 -- attack turns, never towards the camera. R1 on its own keeps its normal use, unless "R1 alone does
 -- the Focus Strike" is on, in which case R1 alone strikes and no longer sheathes.
--- Monster wounds are highlighted while the focus button is held.
+-- Monster wounds are highlighted while the focus button is held, or always with "Always show wounds" on.
 -- With an Insect Glaive, focus button + B during the charged attack with all three extracts still
 -- does the Rising Spiral Slash.
+-- The Gunlance's Wyvern's Fire can be aimed upwards again, as in earlier games, without holding L2:
+-- either the left stick tilts the gun up and down (default), or, as in Monster Hunter Rise, the camera
+-- turns behind the hunter when it starts and the blast follows the camera.
 -- Ranged weapons and a sheathed weapon keep the game's behavior.
--- Switches are in the REFramework menu under "Focus Rules" and are saved to reframework/data/FocusRules.json.
+-- Switches are in the REFramework menu under "No Focus Mode" and are saved to reframework/data/NoFocusMode.json.
+-- "Mod enabled" turns the whole mod off without removing it, for comparing with the unmodded game.
 -- With "Log focus state" on, Focus Strike presses, actions and focus state are written to
 -- re2_framework_log.txt. Logging is off by default, and its hook is only installed when it is on at
 -- script load.
@@ -19,24 +25,75 @@
 -- Reading keys follows getKey() on the command controller's merged input in DerKleineLi's MHWs-MIGGA
 -- (Kinsect_dont_come_back.lua): https://github.com/DerKleineLi/MHWs-MIGGA
 -- The wound highlight follows kmy0's HudController (hud/hook/options/scar.lua), which sets
--- app.cEnemyLoopEffectHighlight._IsAim from a hook on isActivate(), and hiding the reticle follows its
+-- app.cEnemyLoopEffectHighlight._IsAim from a hook on isActivate() (its "Always Display Wounds" sets it
+-- to true), and hiding the reticle follows its
 -- slinger_reticle element (findDisplayControl, _TargetControl, set_ForceInvisible):
 -- https://github.com/kmy0/HudController
 -- The game's Focus Strike command (app.PlayerCommand.TYPE AIM_SP_B) and app.PlayerUtil.checkCommandResult
 -- come from lingsamuel's Smart Focus Attack (Nexus Mods 75) and its _CatLib fsm.lua.
 
-local CONFIG_PATH = "FocusRules.json"
+local CONFIG_PATH = "NoFocusMode.json"
+
+-- How the Gunlance's Wyvern's Fire is aimed, an index into WYVERNS_FIRE_MODES.
+local WYVERNS_FIRE_MODES = {
+    en = { "Off, fires straight ahead", "Camera turns behind the hunter, Focus Mode held for the player",
+        "Left stick tilts the gun up and down, no Focus Mode" },
+    ja = { "オフ、正面に撃つ", "カメラがハンターの後ろに回り、集中モードを自動で保持",
+        "左スティックで砲身を上下に傾ける、集中モードなし" },
+}
+local WYVERNS_FIRE_CAMERA = 2
+local WYVERNS_FIRE_STICK = 3
 
 local settings = {
+    enabled = true,
     log_state = false,
     focus_strike_only = true,
     no_aim_turning = true,
     wounds_only_while_focus_held = true,
+    wounds_always_visible = false,
     hide_focus_reticle = true,
     no_target_pull = true,
     no_strike_turn_to_camera = true,
     rising_spiral_slash = true,
     strike_on_r1_alone = false,
+    wyverns_fire_mode = WYVERNS_FIRE_STICK,
+    language = 1,
+}
+
+-- Menu language, an index into LANGUAGES. Auto follows the game's text language.
+local LANGUAGES = { "Auto (game language) / 自動（ゲームの言語）", "English", "日本語" }
+local LANGUAGE_AUTO, LANGUAGE_JAPANESE = 1, 3
+-- via.Language
+local GAME_LANGUAGE_JAPANESE = 0
+local TEXT = {
+    en = {
+        enabled = "Mod enabled (off: the game behaves as without the mod)",
+        focus_strike_only = "L2 alone does nothing, L2 + R1 does a Focus Strike (melee, weapon drawn)",
+        no_aim_turning = "No turning towards the camera (melee)",
+        wounds_only_while_focus_held = "Show wounds only while L2 is held",
+        wounds_always_visible = "Always show wounds (overrides the L2 rule)",
+        hide_focus_reticle = "Hide the focus reticle (melee, weapon drawn)",
+        no_target_pull = "No pull towards the target on Focus Strikes (melee)",
+        no_strike_turn_to_camera = "Focus Strikes go where the hunter faces, not the camera (Sword and Shield, Hammer, Hunting Horn, Lance, Gunlance)",
+        rising_spiral_slash = "L2 + B does the Rising Spiral Slash (Insect Glaive charged attack, three extracts)",
+        wyverns_fire_mode = "Wyvern's Fire aiming (Gunlance)",
+        strike_on_r1_alone = "R1 alone does the Focus Strike, R1 no longer sheathes (melee, weapon drawn)",
+        log_state = "Log focus state (applies after Reset scripts)",
+    },
+    ja = {
+        enabled = "MODを有効にする（オフ：MODなしと同じ動作）",
+        focus_strike_only = "L2単体では何もしない、L2 + R1で集中弱点攻撃（近接武器、抜刀中）",
+        no_aim_turning = "カメラ方向への旋回なし（近接武器）",
+        wounds_only_while_focus_held = "傷口はL2を押している間だけ表示",
+        wounds_always_visible = "傷口を常に表示（L2の設定より優先）",
+        hide_focus_reticle = "集中モードの照準を非表示（近接武器、抜刀中）",
+        no_target_pull = "集中弱点攻撃でターゲットに引き寄せられない（近接武器）",
+        no_strike_turn_to_camera = "集中弱点攻撃をカメラではなくハンターの向いている方向に出す（片手剣、ハンマー、狩猟笛、ランス、ガンランス）",
+        rising_spiral_slash = "L2 + Bで飛天螺旋斬（操虫棍の溜め攻撃中、強化エキス3色）",
+        wyverns_fire_mode = "竜撃砲の狙い方（ガンランス）",
+        strike_on_r1_alone = "R1単体で集中弱点攻撃、R1で納刀しなくなる（近接武器、抜刀中）",
+        log_state = "集中状態をログに記録（スクリプトのリセット後に反映）",
+    },
 }
 
 -- app.WeaponDef.TYPE: LONG_SWORD = 0 through ROD = 10 are melee. BOW, HEAVY_BOWGUN and LIGHT_BOWGUN follow.
@@ -49,6 +106,10 @@ local PAD_KEY_ATTACK_01 = 1 -- B on a pad
 -- charged attack with all three extracts (Wp10Action.cHoldAttackSuper).
 local INSECT_GLAIVE = 10
 local RISING_SPIRAL_SLASH_FROM = "cHoldAttackSuper"
+-- Gunlance (app.WeaponDef.TYPE GUN_LANCE) Wyvern's Fire: Wp07Action.cRyuugekiStart, cRyuugekiIdle and
+-- cRyuugekiShoot. The unmodded game aims the blast only in Focus Mode, which it takes during cRyuugekiStart.
+local GUNLANCE = 7
+local WYVERNS_FIRE_ACTIONS = { cRyuugekiStart = true, cRyuugekiIdle = true, cRyuugekiShoot = true }
 -- app.HunterDef.ACTION_START_TURN_TYPE: the _AIM variants turn towards the camera.
 local START_TURN_FOR_AIM = { [3] = 1, [4] = 2 } -- LV1_AIM -> LV1, LV2_AIM -> LV2
 
@@ -71,7 +132,7 @@ load_settings()
 
 local function log_line(text)
     if settings.log_state then
-        log.info("[FocusRules] " .. string.format("%.3f ", os.clock()) .. text)
+        log.info("[NoFocusMode] " .. string.format("%.3f ", os.clock()) .. text)
     end
 end
 
@@ -88,16 +149,33 @@ local function is_melee(hunter)
     return weapon_type >= 0 and weapon_type <= LAST_MELEE_WEAPON_TYPE
 end
 
+local function current_action_name(hunter)
+    local action = hunter:get_BaseActionController():get_CurrentAction()
+    return action and action:get_type_definition():get_name() or "none"
+end
+
+local function is_wyverns_fire(hunter)
+    return hunter:get_WeaponType() == GUNLANCE and WYVERNS_FIRE_ACTIONS[current_action_name(hunter)] == true
+end
+
+local function is_camera_aimed_wyverns_fire(hunter)
+    return settings.wyverns_fire_mode == WYVERNS_FIRE_CAMERA and is_wyverns_fire(hunter)
+end
+
 -- More than one hunter object can report get_IsMaster, so the master is matched
 -- against the character from PlayerManager instead. Its address is looked up once per frame,
 -- and only the address is kept, so no hook calls into an object from an earlier frame.
 local master_hunter_address = nil
 local hide_focus_reticle_now = false
+-- The master's Gunlance action on the previous frame, to tell a second Wyvern's Fire shot from a new one.
+local master_gunlance_action = nil
 
+-- With the mod switched off no hunter counts as the master, so every hook leaves the game alone.
 re.on_frame(function()
-    local master = get_master_hunter()
+    local master = settings.enabled and get_master_hunter() or nil
     master_hunter_address = master and master:get_address() or nil
-    local melee_drawn = master ~= nil and is_melee(master) and master:get_IsWeaponOn()
+    master_gunlance_action = master and master:get_WeaponType() == GUNLANCE and current_action_name(master) or nil
+    local melee_drawn = master ~= nil and is_melee(master) and not is_camera_aimed_wyverns_fire(master) and master:get_IsWeaponOn()
     hide_focus_reticle_now = settings.hide_focus_reticle and settings.focus_strike_only and melee_drawn
 end)
 
@@ -134,11 +212,6 @@ end
 -- action: the action the strike turned into, kept until the hunter leaves it.
 local strike = { frames_left = 0, pending = false, sent = false, start_action = nil, key_index = PAD_KEY_FOCUS_STRIKE,
     action = nil }
-
-local function current_action_name(hunter)
-    local action = hunter:get_BaseActionController():get_CurrentAction()
-    return action and action:get_type_definition():get_name() or "none"
-end
 
 local function reset_strike()
     strike.frames_left = 0
@@ -275,6 +348,37 @@ local function game_takes_focus_strike_now(action)
         or (NOT_STARTED_ACTIONS[action] and game_asks_for(FOCUS_MODE_COMMAND))
 end
 
+-- Stick option: the left stick's up and down tilts the gun through the game's own aim adjustment, the
+-- one Focus Mode drives with the camera (HunterCharacter.onGunnerAimAdjust, a direction, with the
+-- Gunlance's Wyvern's Fire limits). Left and right keep turning the hunter as in the unmodded game.
+-- The stick is read from the pad as in DerKleineLi's MHWs-MIGGA (OmniMove.lua), since the game may not
+-- pass it on during an attack, and the action parameters come from PlayerManager:get_Catalog() as in
+-- its pandora.lua.
+local GAMEPAD_TYPE = sdk.find_type_definition("via.hid.GamePad")
+local NO_BASE_DIR = ValueType.new(sdk.find_type_definition("System.Nullable`1<via.vec3>"))
+
+local function left_stick_up()
+    local device = sdk.call_native_func(sdk.get_native_singleton("via.hid.GamePad"), GAMEPAD_TYPE, "get_MergedDevice")
+    return device and device:get_AxisL().y or 0
+end
+
+local function wyverns_fire_aim_limits()
+    return sdk.get_managed_singleton("app.PlayerManager"):get_Catalog():get_Wp07ActionParam():get_RyuugekiAimAdjustParam()
+end
+
+local function tilt_wyverns_fire(hunter)
+    local limits = wyverns_fire_aim_limits()
+    local stick_up = left_stick_up()
+    local limit_degrees = math.abs(stick_up >= 0 and limits._LimitUpX or limits._LimitDownX)
+    local pitch = math.rad(limit_degrees) * stick_up
+    local forward = hunter:get_GameObject():get_Transform():get_AxisZ()
+    local flat_length = math.sqrt(forward.x * forward.x + forward.z * forward.z)
+    local direction = Vector3f.new(forward.x / flat_length * math.cos(pitch), math.sin(pitch),
+        forward.z / flat_length * math.cos(pitch))
+    hunter:call("onGunnerAimAdjust(via.vec3, app.cGunnerAimAdjustParam, System.Nullable`1<via.vec3>)",
+        direction, limits, NO_BASE_DIR)
+end
+
 -- The command controller merges pad and keyboard input here, before the game reads its commands.
 local merging_controller = nil
 
@@ -292,6 +396,15 @@ end, function(retval)
     focus_button_held = focus_key:get_On()
 
     track_strike_action(hunter)
+    if settings.wyverns_fire_mode == WYVERNS_FIRE_STICK and is_wyverns_fire(hunter) then
+        tilt_wyverns_fire(hunter)
+    end
+    if is_camera_aimed_wyverns_fire(hunter) then
+        -- The game aims Wyvern's Fire only in Focus Mode, so Focus Mode is held on for the player.
+        focus_key:set_On(true)
+        reset_strike()
+        return retval
+    end
     if not settings.focus_strike_only or not is_master_melee_drawn(hunter) then
         reset_strike()
         return retval
@@ -311,6 +424,26 @@ end, function(retval)
         focus_key:clear()
     end
     return retval
+end)
+
+-- The game's camera reset, the one the camera reset button does, turns the camera behind the hunter
+-- when Wyvern's Fire starts. The camera is reached through app.CameraManager._MasterPlCamera as in
+-- DerKleineLi's MHWs-MIGGA (pandora.lua), and the hook on the action's doEnter follows lingsamuel's
+-- Smart Focus Attack. A second shot starts straight from cRyuugekiShoot with the camera already behind
+-- the hunter, so it is not reset again (a reset there can put the camera inside a monster next to the hunter).
+local CAMERA_RESET_BEHIND_HUNTER = 1 -- app.cPlayerCameraCommandOperator.RESET_TYPE RESET
+
+sdk.hook(sdk.find_type_definition("app.Wp07Action.cRyuugekiStart"):get_method("doEnter"), function(args)
+    local hunter = sdk.to_managed_object(args[2]):get_Chara()
+    if settings.wyverns_fire_mode ~= WYVERNS_FIRE_CAMERA or not is_master_hunter(hunter) then return end
+    if master_gunlance_action == "cRyuugekiShoot" then
+        log_line("second Wyvern's Fire shot, camera left as it is")
+        return
+    end
+    local player_camera = sdk.get_managed_singleton("app.CameraManager")._MasterPlCamera
+    player_camera:get_CommandOperator():call("requestReset(app.cPlayerCameraCommandOperator.RESET_TYPE)",
+        CAMERA_RESET_BEHIND_HUNTER)
+    log_line("Wyvern's Fire started, camera reset behind the hunter")
 end)
 
 -- Focus Strikes and other Focus Mode actions start with an _AIM turn towards the camera.
@@ -462,9 +595,17 @@ sdk.hook(sdk.find_type_definition("app.cEnemyLoopEffectHighlight"):get_method("i
 end, function(retval)
     local effect = highlight_effect
     highlight_effect = nil
-    if not settings.wounds_only_while_focus_held or not effect then return retval end
-    effect._IsAim = focus_button_held
-    return sdk.to_ptr(focus_button_held and 1 or 0)
+    if not effect or not settings.enabled then return retval end
+    local show
+    if settings.wounds_always_visible then
+        show = true
+    elseif settings.wounds_only_while_focus_held then
+        show = focus_button_held
+    else
+        return retval
+    end
+    effect._IsAim = show
+    return sdk.to_ptr(show and 1 or 0)
 end)
 
 local last_state = {}
@@ -506,25 +647,59 @@ if settings.log_state then
     end)
 end
 
-local function setting_checkbox(label, key)
-    local changed, value = imgui.checkbox(label, settings[key])
-    if changed then
-        settings[key] = value
-        json.dump_file(CONFIG_PATH, settings)
-        log_line(string.format("setting %s=%s", key, tostring(value)))
+-- REFramework's default font, loaded with every character up to U+FFFF so Japanese shows.
+local MENU_FONT = imgui.load_font(nil, imgui.get_default_font_size(), { 0x1, 0xFFFF, 0 })
+
+local function save_setting(key, value)
+    settings[key] = value
+    json.dump_file(CONFIG_PATH, settings)
+    log_line(string.format("setting %s=%s", key, tostring(value)))
+end
+
+local function menu_language()
+    if settings.language ~= LANGUAGE_AUTO then
+        return settings.language == LANGUAGE_JAPANESE and "ja" or "en"
     end
+    local gui = sdk.get_native_singleton("via.gui.GUISystem")
+    local language = sdk.call_native_func(gui, sdk.find_type_definition("via.gui.GUISystem"), "get_MessageLanguage")
+    return language == GAME_LANGUAGE_JAPANESE and "ja" or "en"
+end
+
+local function setting_checkbox(text, key)
+    local changed, value = imgui.checkbox(text[key], settings[key])
+    if changed then save_setting(key, value) end
+end
+
+local function draw_settings()
+    local changed, value = imgui.combo("Language / 言語", settings.language, LANGUAGES)
+    if changed then save_setting("language", value) end
+    local lang = menu_language()
+    local text = TEXT[lang]
+    changed, value = imgui.checkbox(text.enabled, settings.enabled)
+    if changed then
+        save_setting("enabled", value)
+        reset_strike()
+    end
+    -- The other switches do nothing while the mod is off, so they are not shown.
+    if not settings.enabled then return end
+    setting_checkbox(text, "focus_strike_only")
+    setting_checkbox(text, "no_aim_turning")
+    setting_checkbox(text, "wounds_only_while_focus_held")
+    setting_checkbox(text, "wounds_always_visible")
+    setting_checkbox(text, "hide_focus_reticle")
+    setting_checkbox(text, "no_target_pull")
+    setting_checkbox(text, "no_strike_turn_to_camera")
+    setting_checkbox(text, "rising_spiral_slash")
+    changed, value = imgui.combo(text.wyverns_fire_mode, settings.wyverns_fire_mode, WYVERNS_FIRE_MODES[lang])
+    if changed then save_setting("wyverns_fire_mode", value) end
+    setting_checkbox(text, "strike_on_r1_alone")
+    setting_checkbox(text, "log_state")
 end
 
 re.on_draw_ui(function()
-    if not imgui.tree_node("Focus Rules") then return end
-    setting_checkbox("L2 alone does nothing, L2 + R1 does a Focus Strike (melee, weapon drawn)", "focus_strike_only")
-    setting_checkbox("No turning towards the camera (melee)", "no_aim_turning")
-    setting_checkbox("Show wounds only while L2 is held", "wounds_only_while_focus_held")
-    setting_checkbox("Hide the focus reticle (melee, weapon drawn)", "hide_focus_reticle")
-    setting_checkbox("No pull towards the target on Focus Strikes (melee)", "no_target_pull")
-    setting_checkbox("Focus Strikes go where the hunter faces, not the camera (Sword and Shield, Hammer, Hunting Horn, Lance, Gunlance)", "no_strike_turn_to_camera")
-    setting_checkbox("L2 + B does the Rising Spiral Slash (Insect Glaive charged attack, three extracts)", "rising_spiral_slash")
-    setting_checkbox("R1 alone does the Focus Strike, R1 no longer sheathes (melee, weapon drawn)", "strike_on_r1_alone")
-    setting_checkbox("Log focus state (applies after Reset scripts)", "log_state")
+    if not imgui.tree_node("No Focus Mode") then return end
+    imgui.push_font(MENU_FONT)
+    draw_settings()
+    imgui.pop_font()
     imgui.tree_pop()
 end)
