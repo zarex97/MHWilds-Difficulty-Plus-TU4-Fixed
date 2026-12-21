@@ -21,6 +21,15 @@ Only these two files differ from version 1.42 of the mod (Latest version from **
 
 To uninstall, delete the `Enemy` folder inside `natives`.
 
+## REFramework menu version
+
+`reframework/autorun/difficulty_plus.lua` and `reframework/autorun/difficulty_plus/data.lua` apply the mod from a script instead of the `natives` files, with one checkbox per change in the REFramework menu (Script Generated UI > Difficulty Plus). Settings are saved in `reframework/data/difficulty_plus.json`.
+
+- Covers Rex's 1.42 tempered speed, health and wound values, plus the enrage, exhaustion and Guardian energy values from Rex's 1.3, which 1.4 dropped. Values Capcom changed since are left at the game's.
+- Only the "enraged monsters hit harder" box raises damage.
+- Use it instead of the `natives` folder, not with it, or switching health and tempered speed off has no effect.
+- Not ported: Rex's Rathalos (1.42) and Zoh Shia (1.3) parts files.
+
 ## Status
 
 All players in a multiplayer session should use the same version of the mod. See the [original mod page](https://www.nexusmods.com/monsterhunterwilds/mods/566) for details.
