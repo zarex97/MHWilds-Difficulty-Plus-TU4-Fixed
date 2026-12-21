@@ -28,7 +28,7 @@ To uninstall, delete the `Enemy` folder inside `natives`.
 - Covers Rex's 1.42 tempered speed, health and wound values, plus the enrage, exhaustion and Guardian energy values from Rex's 1.3, which 1.4 dropped. Values Capcom changed since are left at the game's.
 - Only the "enraged monsters hit harder" box raises damage.
 - Use it instead of the `natives` folder, not with it, or switching health and tempered speed off has no effect.
-- Not ported: Rex's Rathalos (1.42) and Zoh Shia (1.3) parts files.
+- Not ported: Zoh Shia base health 9000 to 8000 from Rex's 1.3. 1.42 dropped it, and its Rathalos parts file is the game's own.
 
 ## Status
 
